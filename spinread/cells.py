@@ -79,6 +79,17 @@ BOUNCE_FEATURE_NAMES = (
         "too_few_frames_after_bounce",  # 1 when fewer than 2 frames show the bounce (kicks left at 0)
     ]
 )
+# what a reader knows without watching the ball curve: where the first frame is and how
+# fast the ball leaves. A model on these alone is the launch-only control: the simulator
+# keeps only shots that land, so the launch may predict the spin by itself
+LAUNCH_FEATURE_NAMES = (
+    # the first frame's position in the world frame (table coordinates)
+    [f"first_position_world_{axis}" for axis in AXES]
+    # the same position in the estimated ball frame
+    + [f"first_position_{axis}" for axis in AXES]
+    # fitted velocity at the first frame, as in the flight features
+    + [f"velocity_start_{axis}" for axis in AXES]
+)
 # the W3 feature vector: the whole-flight features followed by the bounce features
 FEATURE_NAMES_PER_WINDOW = {
     "W1": FLIGHT_FEATURE_NAMES,
@@ -269,6 +280,16 @@ def flight_features(arc, frame, how_many_frames, first_frame_time):
     return features
 
 
+def launch_features(arc, frame, first_frame_position):
+    features = np.zeros(len(LAUNCH_FEATURE_NAMES))
+    if first_frame_position is None:
+        return features
+    features[0:3], features[3:6] = first_frame_position, frame @ first_frame_position
+    if arc is not None:
+        features[6:9] = frame @ velocity_of_arc_at(arc, arc["first_time"])
+    return features
+
+
 def impact_time(arc_before_contact, first_time_after_contact):
     # when the pre-bounce arc crosses the contact height, after its last frame
     height_above_contact = arc_before_contact["position_at_centre"][2] - CONTACT_HEIGHT
@@ -382,7 +403,7 @@ def features_of_one_trajectory(
     else:
         after_contact = np.zeros(len(true_times), bool)
 
-    features_per_window, fits = {}, {}
+    features_per_window, launch_per_window, fits = {}, {}, {}
     for window, in_window in [("W1", in_w1), ("W2", in_w2)]:
         arc = fit_arc(reported_times[in_window], frame_positions[in_window])
         frame = estimated_ball_frame(arc)
@@ -390,7 +411,13 @@ def features_of_one_trajectory(
         features_per_window[window] = flight_features(
             arc, frame, int(in_window.sum()), first_frame_time
         )
+        launch_per_window[window] = launch_features(
+            arc, frame, frame_positions[in_window][0] if in_window.any() else None
+        )
         fits[window] = (arc, frame)
+    # the launch is the same whatever the window: the start velocity always comes from the
+    # first 100 ms, because a whole-flight arc's start velocity already bends with the spin
+    launch_per_window["W2"] = launch_per_window["W3"] = launch_per_window["W1"]
     w2_arc, w2_frame = fits["W2"]
     if len(bounce_times):
         # the pre-bounce velocity comes from an arc fitted to the last 100 ms of flight,
@@ -417,6 +444,7 @@ def features_of_one_trajectory(
     features_per_window["W3"] = np.concatenate(
         [features_per_window["W2"], w3_bounce_features]
     )
+    features_per_window["launch"] = launch_per_window
     if not want_details:
         return features_per_window
     return features_per_window, dict(

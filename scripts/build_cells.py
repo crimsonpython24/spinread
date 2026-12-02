@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from spinread.cells import (
     FEATURE_NAMES_PER_WINDOW,
     FLIGHT_FEATURE_NAMES,
+    LAUNCH_FEATURE_NAMES,
     LEVELS,
     WINDOWS,
     cell_path,
@@ -40,6 +41,7 @@ def features_of_one_folder(shot_type, direction, level):
     folder = {name: packed_file[name] for name in packed_file.files}
     usable_numbers = np.flatnonzero(folder["split_code"] != DROPPED)
     features = {window: [] for window in WINDOWS}
+    launch_features = {window: [] for window in WINDOWS}
     labels = []
     for number in usable_numbers:
         trajectory = get_one_trajectory(folder, number)
@@ -54,11 +56,15 @@ def features_of_one_folder(shot_type, direction, level):
         )
         for window in WINDOWS:
             features[window].append(per_window[window])
+            launch_features[window].append(per_window["launch"][window])
         labels.append(
             spin_label(trajectory["launch_spin"], trajectory["launch_velocity"])
         )
     return dict(
         features={window: np.array(rows) for window, rows in features.items()},
+        launch_features={
+            window: np.array(rows) for window, rows in launch_features.items()
+        },
         spin_label=np.array(labels),
         split_code=folder["split_code"][usable_numbers],
         shot_type=np.full(len(usable_numbers), shot_type),
@@ -79,10 +85,14 @@ def write_cells(level, per_folder):
             features=flight.astype(np.float32),
             window_duration=flight[:, DURATION].astype(np.float32),
             feature_names=np.array(FEATURE_NAMES_PER_WINDOW[window]),
+            launch_features=np.concatenate(
+                [result["launch_features"][window] for result in per_folder]
+            ).astype(np.float32),
+            launch_feature_names=np.array(LAUNCH_FEATURE_NAMES),
             **{
                 name: np.concatenate([result[name] for result in per_folder])
                 for name in per_folder[0]
-                if name != "features"
+                if name not in ("features", "launch_features")
             },
         )
         print(
