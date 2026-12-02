@@ -1,21 +1,15 @@
 import numpy as np
 
-SAMPLES_PER_SECOND = 500  # the simulator saves a position every 2 ms
-GRAVITY = 9.81  # m/s^2
+SAMPLES_PER_SECOND = 500
+GRAVITY = 9.81
 GRAVITY_VECTOR = np.array([0.0, 0.0, -GRAVITY])
-BALL_RADIUS = 0.02  # m
-TABLE_HEIGHT = 0.76  # m, top of the simulator's table; the ball centre sits at 0.78 m when it touches
-MAGNUS_COEFFICIENT, DRAG_COEFFICIENT = (
-    0.0075,
-    0.133,
-)  # fitted on a sample of the released data
-# the three components of a spin label: gyrospin (about the flight direction x~),
-# topspin/backspin (about y~) and sidespin (about z~). Gyrospin produces no Magnus force
-# at launch, so only the bounce window W3 can reveal it
+BALL_RADIUS = 0.02
+TABLE_HEIGHT = 0.76
+CONTACT_HEIGHT = TABLE_HEIGHT + BALL_RADIUS
+HIGHEST_SPIN_THE_SIMULATOR_DRAWS = 500.0
+MAGNUS_COEFFICIENT, DRAG_COEFFICIENT = 0.0075, 0.133
 SPIN_COMPONENT_NAMES = ["gyro", "top", "side"]
-TOP = SPIN_COMPONENT_NAMES.index("top")
-FLIGHT_COMPONENT_NAMES = ["top", "side"]  # the two a flight-only reader can see
-LABEL_ROWS = [0, 1, 2]  # the x~, y~ and z~ rows of ball_frame()
+GYRO, TOP = SPIN_COMPONENT_NAMES.index("gyro"), SPIN_COMPONENT_NAMES.index("top")
 
 
 def fit_polynomial_per_axis(sample_times, values_per_sample, degree, reference_time):
@@ -34,11 +28,23 @@ def ball_frame(velocity):
     return np.stack([along_flight, sideways, up])
 
 
+def spin_in_frame(frame, spin_world):
+    return frame @ np.asarray(spin_world) / (2 * np.pi)
+
+
 def spin_label(launch_spin_world, launch_velocity):
-    # (gyrospin, topspin, sidespin) in rev/s, in the ball frame of the true launch velocity
-    return (ball_frame(launch_velocity) @ np.asarray(launch_spin_world) / (2 * np.pi))[
-        LABEL_ROWS
-    ]
+    return spin_in_frame(ball_frame(launch_velocity), launch_spin_world)
+
+
+def magnus_reading(velocity, acceleration_without_gravity):
+    flight_direction = velocity / np.linalg.norm(velocity)
+    magnus_acceleration = (
+        acceleration_without_gravity
+        - np.dot(acceleration_without_gravity, flight_direction) * flight_direction
+    )
+    return magnus_acceleration, np.cross(velocity, magnus_acceleration) / np.dot(
+        velocity, velocity
+    )
 
 
 def air_acceleration(velocity, spin):
@@ -59,10 +65,7 @@ def first_contact_sample(sample_times, positions, bounce_times):
         len(heights), guessed_sample + 25
     )
     contact_sample = search_start + int(np.argmin(heights[search_start:search_end]))
-    while (
-        contact_sample > 0
-        and heights[contact_sample - 1] < TABLE_HEIGHT + BALL_RADIUS + 0.001
-    ):
+    while contact_sample > 0 and heights[contact_sample - 1] < CONTACT_HEIGHT + 0.001:
         contact_sample -= 1
     return contact_sample
 

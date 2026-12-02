@@ -2,6 +2,9 @@ import numpy as np
 
 from spinread.physics import SPIN_COMPONENT_NAMES, TOP
 
+READABLE_R2 = 0.8
+R2_COLUMNS = [f"r2_{name}" for name in SPIN_COMPONENT_NAMES]
+
 
 def r_squared(true_values, predicted_values):
     true_values, predicted_values = np.asarray(true_values), np.asarray(
@@ -23,7 +26,6 @@ def sign_accuracy(true_values, predicted_values):
 
 
 def score(true_spins, predicted_spins):
-    # R^2 and RMSE (rev/s) of every component, plus the topspin sign accuracy, as one flat row
     true_spins, predicted_spins = np.asarray(true_spins), np.asarray(predicted_spins)
     scores = {}
     for component_number, component_name in enumerate(SPIN_COMPONENT_NAMES):
@@ -36,3 +38,23 @@ def score(true_spins, predicted_spins):
     scores["sign_top"] = sign_accuracy(true_spins[:, TOP], predicted_spins[:, TOP])
     scores["how_many"] = int(len(true_spins))
     return scores
+
+
+def minimum_readable_windows(best_r2, windows, levels):
+    return [
+        dict(
+            level=level,
+            **{
+                name: next(
+                    (
+                        window
+                        for window in windows
+                        if best_r2.loc[(window, level), column] >= READABLE_R2
+                    ),
+                    "none",
+                )
+                for name, column in zip(SPIN_COMPONENT_NAMES, R2_COLUMNS)
+            },
+        )
+        for level in levels
+    ]
