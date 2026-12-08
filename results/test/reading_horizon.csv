@@ -1,0 +1,7 @@
+level,gyro,top,side,split
+L1,W1,W1,W1,dev
+L2,W3,W1,W1,dev
+L3,none,W2,W2,dev
+L1,W1,W1,W1,test
+L2,W3,W1,W1,test
+L3,none,W2,W2,test
